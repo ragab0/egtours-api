@@ -3,6 +3,6 @@ const mainControllers = require("../controllers/mainControllers");
 
 const router = express.Router();
 
-router.get("/", mainControllers.rootHandler);
+router.get("/", mainControllers.sayHello);
 
 module.exports = router;

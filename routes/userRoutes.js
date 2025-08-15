@@ -4,42 +4,33 @@ const userControllers = require("./../controllers/userControllers");
 
 const router = express.Router();
 
-/**
- * special endpoints - is they are follow/fit 100% the REST philosophy ???;
- *
- */
-
+/** 01) Public routes */
 router.route("/signup").post(authControllers.signup);
 router.route("/login").post(authControllers.login);
 router.route("/logout").post(authControllers.logout);
+router.route("/forgot-password").post(authControllers.forgotPassword);
+router.route("/reset-password/:token").post(authControllers.resetPassword);
 
-/**
- * FOR the administrator:
- * >> follows 100% the REST arch:
- *    as the name of the URL has nothing to do with the used action;
- */
+/** 02) Private routes - me - delegated to admin routes */
+router.use(authControllers.protect);
+router
+  .route("/me")
+  .get(userControllers.getMe, userControllers.getUser)
+  .patch(userControllers.updateMe, userControllers.updateUser)
+  .delete(userControllers.deleteMe, userControllers.deleteUser);
+router
+  .route("/me/password")
+  .patch(userControllers.updatePasswordMe, userControllers.updatePassword);
+
+/** 03) Admin routes */
+router.use(authControllers.assignableTo("admin"));
+router.route("/").get(userControllers.getUsers).post(userControllers.addUser);
 
 router
-  .route("/")
-  .get(
-    authControllers.protect,
-    authControllers.assignableTo("admin", "legend"),
-    userControllers.getUsers
-  )
-  .post(userControllers.addUser);
-
-router
-  .route("/:our_id")
+  .route("/:id")
   .get(userControllers.getUser)
-  .patch(
-    authControllers.protect,
-    authControllers.assignableTo("admin", "legend"),
-    userControllers.updateUser
-  )
-  .delete(
-    authControllers.protect,
-    authControllers.assignableTo("admin", "legend"),
-    userControllers.deleteUser
-  );
+  .patch(userControllers.updateUser)
+  .delete(userControllers.deleteUser);
+router.route("/:id/password").patch(userControllers.updatePassword);
 
 module.exports = router;

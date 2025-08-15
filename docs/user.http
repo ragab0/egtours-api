@@ -1,0 +1,71 @@
+### 01) signup
+
+POST http://localhost:5500/api/v1/users/signup
+content-type: application/json
+
+{
+    "name": "ragab eid 4",
+    "email": "ragab.dev4@book.com",
+    "password": "12345678",
+    "passwordConfirm": "12345678"
+}
+
+### 02) login
+
+POST http://localhost:5500/api/v1/users/login
+content-type: application/json
+
+{
+    "email": "ragab.dev2@book.com",
+    "password": "12345678"
+}
+
+
+### 03) forget-password
+
+POST http://localhost:5500/api/v1/users/forgot-password
+content-type: application/json
+
+{
+    "email": "ragab.dev@gmail.com"
+}
+
+
+
+#############################################################################################
+
+### Me 01 GET
+
+GET http://localhost:5500/api/v1/users/me
+
+### Me 02 UPDATE
+
+PATCH http://localhost:5500/api/v1/users/me
+content-type: application/json
+
+{
+    "role": "ggg"
+}
+
+
+### Me 03 UPDATE (PASSWORD)
+
+PATCH http://localhost:5500/api/v1/users/me/password
+content-type: application/json
+
+{
+    "passwordCurrent": "123456789",
+    "password": "123456789",
+    "passwordConfirm": "123456789"
+}
+
+
+### Me 04 DELETE
+
+DELETE http://localhost:5500/api/v1/users/me
+
+#############################################################################################
+
+### Admin 01 GET_ALL
+
+GET http://localhost:5500/api/v1/users/

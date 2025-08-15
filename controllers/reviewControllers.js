@@ -1,61 +1,75 @@
-const AppError = require("../utils/appError");
 const catchAsync = require("../utils/catchAsync");
+const { sendList, sendItem, sendEmpty } = require("./handlers/sendFactory");
+const AppError = require("../utils/appError");
 const Review = require("../models/reviewModel");
+const Tour = require("../models/tourModel");
+const APIFeatures = require("../utils/apiFeatures");
 
-const getAllReviews = catchAsync(async function (req, res, next) {
-  // get && send directly;
-  const reviews = await Review.find();
-  return res.status(200).json({
-    status: "success",
-    results: reviews.length,
-    data: {
-      reviews,
-    },
-  });
+/** Special */
+
+module.exports.filterAllMine = catchAsync(async function (req, _, next) {
+  req.query.user = req.user.id;
+  next();
 });
 
-const createReview = catchAsync(async function (req, res, next) {
-  // create directly since the schema will filter the req.body && send ;
-  const review = await Review.create(req.body);
-  return res.status(201).json({
-    status: "success",
-    data: {
-      review,
-    },
-  });
+/** CRUD */
+
+module.exports.getAllReviews = catchAsync(async function (req, res) {
+  const query = Review.find();
+  const features = new APIFeatures(query, req.query)
+    .filter()
+    .sort()
+    .limitFields()
+    .paginate();
+
+  const reviews = await features.query;
+  sendList(res, 200, "reviews", reviews);
 });
 
-const getReview = catchAsync(async function (req, res, next) {
-  // get && check && send;
-  const review = await Review.findById(req.params.id);
+// only users no admins - we are honest AWY;
+module.exports.addReview = catchAsync(async function (req, res) {
+  // subscription is NOT required!
+  const data = {
+    ...req.body,
+    user: req.user._id, // force filter
+  };
+
+  const review = await Review.create(data);
+  sendItem(res, 201, "review", review);
+});
+
+module.exports.getReview = catchAsync(async function (req, res, next) {
+  const { id } = req.params;
+  const review = await Review.findById(id);
+
   if (!review) {
-    next(new AppError("the tour is not found!", 404));
+    return next(new AppError("No review found with that ID", 404));
   }
-  return res.status(200).json({
-    status: "success",
-    data: {
-      review,
-    },
-  });
+
+  sendItem(res, 200, "review", review);
 });
 
-const deleteReview = catchAsync(async function (req, res, next) {
-  // get && check && send;
-  const review = await Review.find(req.params.id);
+module.exports.updateReview = catchAsync(async function (req, res, next) {
+  const { id } = req.params;
+  const review = await Review.findByIdAndUpdate(id, req.body, {
+    new: true,
+    runValidators: true,
+  });
+
   if (!review) {
-    next(new AppError("the tour is not found!", 404));
+    return next(new AppError("No review found with that ID", 404));
   }
-  return res.status(200).json({
-    status: "success",
-    data: {
-      review,
-    },
-  });
+
+  sendItem(res, 200, "review", review);
 });
 
-module.exports = {
-  getAllReviews,
-  createReview,
-  getReview,
-  deleteReview,
-};
+module.exports.deleteReview = catchAsync(async function (req, res, next) {
+  const { id } = req.params;
+  const review = await Review.findByIdAndDelete(id);
+
+  if (!review) {
+    return next(new AppError("No review found with that ID", 404));
+  }
+
+  sendEmpty(res);
+});

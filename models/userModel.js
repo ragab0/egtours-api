@@ -1,80 +1,98 @@
 const mng = require("mongoose");
 const bcrypt = require("bcryptjs");
-// const validator = require("validator");
+const crypto = require("crypto");
+const validator = require("validator");
 
-const userSchema = new mng.Schema({
-  name: {
-    type: String,
-    required: [true, "Please type a name"],
+const userSchema = new mng.Schema(
+  {
+    name: {
+      type: String,
+      required: [true, "Name is required!"],
+      unique: true,
+    },
+    email: {
+      type: String,
+      required: [true, "Email is required!"],
+      unique: true,
+      lowercase: true,
+      validate: [validator.isEmail, "Email isn't valid!"],
+    },
+    password: {
+      type: String,
+      required: [true, "Password is required!"],
+      minlength: [8, "Password length is less than 8!"],
+      select: false,
+    },
+    passwordConfirm: {
+      type: String,
+      required: [true, "Confirmation is missing!"],
+      validate: {
+        validator: function (val) {
+          return val === this.password;
+        },
+        message: "Passwords are not the same!",
+      },
+      select: false,
+    },
+    passwordLastChange: Date,
+    passwordResetToken: String,
+    passwordResetExpires: Date,
+    role: {
+      type: String,
+      enum: ["user", "guide", "lead-guide", "admin"],
+      default: "user",
+    },
+    photo: String,
+    active: {
+      type: Boolean,
+      default: true,
+      select: false,
+    },
   },
-  email: {
-    type: String,
-    required: [true, "Please type an email"],
-    unique: true,
-    lowercase: true,
-    // validate: [validator.isEmail, "Please type a VALID email"],
-  },
-  password: {
-    type: String,
-    required: [true, "Please type a password"],
-    minlength: 8,
-    select: false,
-  },
-  passwordConfirm: {
-    type: String,
-    required: [true, "Please confirm your password"],
-    minlength: 8,
-    select: false,
-  },
-  passwordLastChange: {
-    type: Date,
-    default: new Date().getTime(),
-  },
-  role: {
-    type: String,
-    enum: ["user", "guide", "lead-guide", "admin"],
-    default: "user",
-  },
-  photo: String,
-  createdAt: {
-    type: Date,
-    default: Date.now(),
-    select: false,
-  },
-});
+  {
+    timestamps: true,
+  }
+);
+
+/* Query Middles - fat models thin controllers */
 
 userSchema.pre("save", async function (next) {
-  /**
-   * this file is the best place to encrypt the password NOT the controller file
-   * >> philosophy of: fat models thin controllers xD;
-   * >> so will encrypt it by using the save middlware which runs on:
-   *    01 saving/persisting a new data;
-   *    02 saving/persisting updated data;
-   * && in our case we want only the first case && not the second as we need only to hash the password once not in each update !:
-   *
-   */
-  // 01) deters only the first case;
-  if (!this.isModified("password")) return next();
-  // 02) enrypt;
-  this.password = await bcrypt.hash(this.password, 12);
-  // 03) clear the confirm;
-  this.passwordConfirm = null;
+  if (this.isModified("password")) {
+    this.password = await bcrypt.hash(this.password, 12);
+    this.passwordConfirm = null;
+    this.passwordChangedAt = Date.now() - 1000;
+  }
   next();
 });
 
-/**
- * add a method into the prototype for the instances of the userSchema;
- *
- */
+userSchema.pre(/^find/, function (next) {
+  this.find({ active: { $ne: false } });
+  next();
+});
+
+/* Model Middles */
+
+// "this.password" will not work as its select prop is false
 userSchema.methods.checkPassword = async function (candiatePass, userPass) {
-  // our custom methods DOESN"T have access to un selected prop so we've to re-select it && pass it as an argue;
-  // the "this.password" will not work as its select prop is false
-  return await bcrypt.compare(candiatePass, userPass);
+  return candiatePass && (await bcrypt.compare(candiatePass, userPass));
 };
 
-/** check if password changed after the JWT created */
+// check if password changed after the creation of JWT
 userSchema.methods.isPasswordChangedAfter = function (JWTTimestamp) {
   return this.passwordLastChange && this.passwordLastChange < JWTTimestamp;
+};
+
+userSchema.methods.createPasswordResetToken = function () {
+  const resetToken = crypto.randomBytes(32).toString("hex");
+
+  // save it on the db BUT hashed;
+  this.passwordResetToken = crypto
+    .createHash("sha256")
+    .update(resetToken)
+    .digest("hex");
+  this.passwordResetExpires = Date.now() + 10 * 60 * 1000;
+
+  return resetToken;
 };
 
 const User = mng.model("User", userSchema);

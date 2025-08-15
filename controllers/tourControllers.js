@@ -1,120 +1,81 @@
-const ets = require("express");
-const Tour = require("../models/tourModel");
+const { request: erq, response: ers } = require("express");
+const { sendList, sendItem, sendEmpty } = require("./handlers/sendFactory");
 const catchAsync = require("../utils/catchAsync");
+const AppError = require("../utils/appError");
+const Tour = require("../models/tourModel");
+const APIFeatures = require("../utils/apiFeatures");
 
-module.exports.getTours = catchAsync(async function (
-  req = ets,
-  res = ets.response
-) {
-  /* A) BUILD the query: */
-  // 01 the filter feature:
-  let query;
-  let queryObj = { ...req.query };
-  const excludeFields = ["page", "limit", "fields"];
-  excludeFields.forEach((e) => delete queryObj[e]);
+module.exports.getTours = catchAsync(async function (req = erq, res = ers) {
+  const query = Tour.find({ secretTour: { $ne: true } });
+  const features = new APIFeatures(query, req.query)
+    .filter()
+    .sort()
+    .limitFields()
+    .paginate();
 
-  let queryStr = JSON.stringify(queryObj);
-  queryStr = queryStr.replace();
-  queryObj = JSON.parse(queryStr);
-  query = Tour.find(queryObj);
-
-  // 02 the sort feature:
-  const { sort } = req.query;
-
-  if (sort) {
-    console.log(sort.split(",").join(" "));
-
-    query = query.sort(sort.split(",").join(" "));
-  } else {
-    query = query.sort("-createdAt");
-  }
-
-  // 03 the limit feature:
-
-  /* B) EXECUTE our query: */
-  const tours = await query;
-
-  /* C) SEND our res: */
-  res.status(200).json({
-    status: "success",
-    results: tours.length,
-    data: {
-      tours,
-    },
-  });
+  const tours = await features.query;
+  sendList(res, 200, "tours", tours);
 });
 
-module.exports.getTour = catchAsync(async function (req, res) {
-  const { our_id } = req.params;
-  const our_tour = await Tour.findById(our_id).populate("reviews");
-  res.status(200).json({
-    status: "success",
-    data: {
-      tour: our_tour,
-    },
-  });
+module.exports.addTour = catchAsync(async function (req = erq, res = ers) {
+  const tour = await Tour.create(req.body);
+  sendItem(res, 201, "tour", tour);
 });
 
-module.exports.addTour = async function (req, res) {
-  try {
-    const our_tour = await Tour.create(req.body);
-    res.status(201).json({
-      status: "success",
-      data: {
-        tour: our_tour,
-      },
-    });
-  } catch (err) {
-    res.status(404).json({
-      status: "fail",
-      message: err,
-    });
+module.exports.getTour = catchAsync(async function (req = erq, res = ers) {
+  const { id } = req.params;
+  const tour = await Tour.findById(id);
+  //.populate("reviews") - separate reviews for better UX;
+
+  if (!tour) {
+    return next(new AppError("No tour found with that ID", 404));
   }
-};
 
-module.exports.updateTour = catchAsync(async function (
-  req = ets.request,
-  res = ets.response
-) {
-  const { our_id } = req.params;
-  const our_data = req.body;
+  sendItem(res, 200, "tour", tour);
+});
 
-  const our_tour = await Tour.findByIdAndUpdate(our_id, our_data, {
-    new: true, // returns the modified version;
+module.exports.updateTour = catchAsync(async function (req = erq, res = ers) {
+  const { id } = req.params;
+  const tour = await Tour.findByIdAndUpdate(id, req.body, {
+    new: true,
     runValidators: true,
   });
-  res.status(200).json({
-    status: "success",
-    data: {
-      tour: our_tour,
-    },
-  });
+
+  if (!tour) {
+    return next(new AppError("No tour found with that ID", 404));
+  }
+
+  sendItem(res, 200, "tour", tour);
 });
 
-module.exports.deleteTour = catchAsync(async function (req, res) {
-  const { our_id } = req.params;
-  const our_tour = await Tour.findByIdAndDelete(our_id);
-  res.status(204).json({
-    status: "success",
-    data: {
-      tour: our_tour,
-    },
-  });
+module.exports.deleteTour = catchAsync(async function (req = erq, res = ers) {
+  const { id } = req.params;
+  const tour = await Tour.findByIdAndDelete(id);
+
+  if (!tour) {
+    return next(new AppError("No tour found with that ID", 404));
+  }
+
+  sendEmpty(res);
 });
 
 /**
- * aggregation functions;
+ * aggregation && aliases handlers
  *
  */
 
-module.exports.getTourStats = catchAsync(async function (
-  req = ets.request,
-  res = ets.response
-) {
+module.exports.aliasTopTours = catchAsync(async function (req, _, next) {
+  req.query = {
+    sort: "-ratingsAverage,price",
+    limit: 5,
+  };
+  next();
+});
+
+module.exports.getTourStats = catchAsync(async function (req = erq, res = ers) {
   const stats = await Tour.aggregate([
     // step_01 (filter);
     {
-      // fieldNameAsInSchema: value;
       $match: {
         ratingsAverage: {
           $gte: 4.5,
@@ -123,7 +84,6 @@ module.exports.getTourStats = catchAsync(async function (
     },
     // step_02 (grouping);
     {
-      // ourFieldNameThatWillAppearAsAFinalResult: value;
       $group: {
         _id: {
           $toUpper: "$difficulty",
@@ -145,19 +105,12 @@ module.exports.getTourStats = catchAsync(async function (
         },
       },
     },
-    // step_03 (sorting the grouped,filtered docs)
+    // step_03 (sorting the filtered grouped docs)
     {
-      // fieldNameAsInTheCurrentDoc (after grouping): value;
       $sort: {
         avgPrice: 1, // desc
       },
     },
   ]);
-  res.status(200).json({
-    status: "success",
-    count: stats.length,
-    data: {
-      stats,
-    },
-  });
+  sendList(res, 200, "stats", stats);
 });

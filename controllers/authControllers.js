@@ -1,151 +1,126 @@
-/**
- * The file of setting/checking routes permissions;
- *
- */
-
 const { promisify } = require("util");
-const ex_ts = require("express");
-const dotenv = require("dotenv");
+const { sendEmpty, sendItem } = require("./handlers/sendFactory");
 const JWT = require("jsonwebtoken");
 const catchAsync = require("../utils/catchAsync");
 const User = require("../models/userModel");
 const AppError = require("../utils/appError");
+const Email = require("../utils/email");
 
-dotenv.config({ path: "./.env" });
 const { JWT_SECRET, JWT_EXPIRES_IN, NODE_ENV } = process.env;
+const COOKIE_NAME = "egtours-jwt";
 
-function signToken(user = {}, expiresIn) {
-  const payload = {
-    id: user._id || "123456789123456789123456789",
-  };
-  return JWT.sign(payload, JWT_SECRET, {
+// Utility to create a token && send a res assigned by it;
+const createSendToken = (user, statusCode, res) => {
+  const token = JWT.sign({ id: user._id }, JWT_SECRET, {
     expiresIn: JWT_EXPIRES_IN,
   });
-}
 
-function createSendToken(user, statusCode, res = ex_ts.response) {
-  const token = signToken(user);
-  const jwtOptions = {
+  res.cookie(COOKIE_NAME, token, {
     expires: new Date(
       Date.now() + parseInt(JWT_EXPIRES_IN) * 24 * 60 * 60 * 1000
-      // NOTE: a simple condition that works only with days.... till we use a time formatter;
     ),
     secure: NODE_ENV !== "development",
     httpOnly: true,
-  };
+  });
 
-  res.cookie("jwt", token, jwtOptions);
-  user.password = undefined; // to -select at the result;
+  const newUser = user.toObject();
+  Object.keys(newUser).forEach((key) => {
+    if (key.startsWith("password")) newUser[key] = undefined;
+  });
+
   res.status(statusCode).json({
     status: "success",
     token,
-    data: user,
+    data: {
+      user: newUser,
+    },
   });
-}
+};
 
-/** AUTH 00 */
-module.exports.signup = catchAsync(async function (
-  req = ex_ts.request,
-  res = ex_ts.response,
-  next
-) {
-  // 1) the "param check";
-  const newCleanedUserObj = {
+// Utility to delete the cookie by sending an empty/wrong/expired token;
+const getDeleteToken = function (res) {
+  res.cookie(COOKIE_NAME, "", {
+    secure: NODE_ENV !== "development",
+    httpOnly: true,
+  });
+  return res;
+};
+
+// 01 Signup
+module.exports.signup = catchAsync(async function (req, res) {
+  const cleanedSchema = {
     name: req.body.name,
     email: req.body.email,
     password: req.body.password,
     passwordConfirm: req.body.passwordConfirm,
-    photo: req.body.photo,
-    role: req.body.role,
+    role: !["admin"].includes(req.body.role) ? req.body.role : undefined,
   };
-
-  // 2) the "DB process" create one;
-  const user = await User.create(newCleanedUserObj);
-
-  // 03) signing a valid token && send it back as a res;
+  const user = await User.create(cleanedSchema);
   createSendToken(user, 201, res);
 });
 
-/** AUTH 01 */
-module.exports.login = catchAsync(async function (
-  req = ex_ts,
-  res = ex_ts,
-  next
-) {
+// 02 Login
+module.exports.login = catchAsync(async function (req, res, next) {
   const { email, password } = req.body;
-  // 1) the "param check";
   if (!email || !password) {
     return next(new AppError("Please provide email and password!", 400));
   }
 
   const user = await User.findOne({ email }).select("+password");
-  // 2) the "DB check" if the user is exist && the compare true;
   if (!user || !(await user.checkPassword(password, user.password))) {
-    return next(new AppError("The email or password isn't correct!", 401)); //un-authorized;
+    return next(new AppError("The email or password isn't correct!", 401));
   }
 
-  // 3) Finally, signing a valid JWT && send it back as a res;
   createSendToken(user, 200, res);
 });
 
-module.exports.logout = async function (req = ex_ts, res = ex_ts, next) {};
+// 03 Logout
+module.exports.logout = catchAsync(async function (_, res) {
+  res = getDeleteToken(res);
+  sendEmpty(res);
+});
 
 /**
- * AUTH 02 Accessing/Protecting;
+ * Protection && Authorization/Restriction;
  *
  */
-module.exports.protect = catchAsync(async function (
-  req = ex_ts.request,
-  res = ex_ts.response,
-  next
-) {
-  console.log(req.headers);
 
-  // 01) getting && extract the token if exist;
+module.exports.protect = catchAsync(async function (req, res, next) {
   let token;
   if (req.headers.authorization?.startsWith("Bearer")) {
     token = req.headers.authorization.split(" ")[1];
+  } else if (req.cookies[COOKIE_NAME]) {
+    token = req.cookies[COOKIE_NAME];
   } else {
     return next(
-      new AppError("You are not loged in! Please login to get access.", 401)
+      new AppError("You are not loged in! Please login to get access!", 401)
     );
   }
 
-  // 02 verify the token otherwise.. JsonWebTokenError that will catched by our asyncCatch method;
-  const decoded = await promisify(JWT.verify)(token, process.env.JWT_SECRET);
-  console.log("#############", decoded);
-
-  // 03 check if the user which the payload/id still referes to
-  // like the user [not deleted, updated] from/into the db;
-  const freshUser = await User.findById(decoded.id);
+  const { id, iat } = await promisify(JWT.verify)(token, JWT_SECRET);
+  const freshUser = await User.findById(id);
   if (!freshUser) {
+    // #000000: then REMOVE the saved cookie
+    res = getDeleteToken(res);
     return next(
-      new AppError("This token is no longer exist! Please login again!", 401)
+      new AppError("This user is no longer exist! Please login again!", 401)
+    );
+  }
+  if (freshUser.isPasswordChangedAfter(iat)) {
+    // #000000: then REMOVE the saved cookie
+    res = getDeleteToken(res);
+    return next(
+      new AppError("The password is changed recently! Please login again!", 401)
     );
   }
 
-  // 04 check if the password has been changed after the token iat;
-  if (freshUser.isPasswordChangedAfter(decoded.iat)) {
-    return next(
-      new AppError("Password has been changed! Please login again!", 401)
-    );
-  }
-
+  // GRANT ACCESS TO PROTECTED ROUTE
   req.user = freshUser;
   next();
 });
 
-/**
- * Authorization/Restriction 01:
- * @param  {...string} roles
- * @returns
- */
 module.exports.assignableTo = function (...roles) {
-  return catchAsync(async function (
-    req = ex_ts.request,
-    res = ex_ts.response,
-    next
-  ) {
+  return catchAsync(async function (req, _, next) {
     const { role } = req.user;
     if (!roles.includes(role)) {
       return next(
@@ -156,22 +131,57 @@ module.exports.assignableTo = function (...roles) {
   });
 };
 
-/** forgotPassword */
-module.exports.forgotPassword = catchAsync(async function (
-  req = ex_ts.request,
-  res = ex_ts.response,
-  next
-) {
-  // 01) get users email;
-  const { email } = req.body;
+/**
+ * Passwords && Emails;
+ *
+ */
 
-  // 02) check if the email is assignable to a user into the db;
-  const user = await User.findOne({ email });
+module.exports.forgotPassword = catchAsync(async (req, res, next) => {
+  const user = await User.findOne({ email: req.body.email });
   if (!user) {
-    return next(new AppError("The email isn't registered!", 404));
+    return next(new AppError("There is no user with that email!", 404));
+    // should we till him that ? or keep it a secret info && tells that we've send the email.
   }
 
-  // 03) generate a random token;
+  const resetToken = user.createPasswordResetToken();
+  const resetURL = `${req.protocol}://${req.get(
+    "host"
+  )}/api/v1/users/reset-password/${resetToken}`;
 
-  // 04) send it back into a mail as a response;
+  try {
+    await new Email(user).sendPasswordReset(resetURL);
+    await user.save({ validateBeforeSave: false });
+    sendItem(
+      res,
+      200,
+      "message",
+      "Password reset has been sent. Check your email!"
+    );
+  } catch (err) {
+    console.log("Failed sending email:", err);
+    return next(new AppError("Failed sending the email!"), 500);
+  }
+});
+
+module.exports.resetPassword = catchAsync(async (req, res, next) => {
+  const hashedToken = crypto
+    .createHash("sha256")
+    .update(req.params.token)
+    .digest("hex");
+  const user = await User.findOne({
+    passwordResetToken: hashedToken,
+    passwordResetExpires: { $gt: Date.now() },
+  });
+  if (!user) {
+    return next(new AppError("Token is invalid or has expired!", 400));
+  }
+
+  user.password = req.body.password;
+  user.passwordConfirm = req.body.passwordConfirm;
+  user.passwordResetToken = undefined;
+  user.passwordResetExpires = undefined;
+  user.passwordLastChange = Date.now() - 1000;
+  await user.save();
+
+  createSendToken(user, 200, res);
 });

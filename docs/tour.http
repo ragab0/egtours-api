@@ -1,0 +1,53 @@
+
+### -- Get STATS
+
+GET http://localhost:5500/api/v1/tours/stats
+
+### -- Get TOP5
+
+GET http://localhost:5500/api/v1/tours/top-5
+
+###################################################### CRUD
+
+### 01) GetAll
+
+GET http://localhost:5500/api/v1/tours/
+
+### 02) AddOne
+
+POST http://localhost:5500/api/v1/tours/
+content-type: application/json
+
+{
+    "name": "Test Tour 444",
+    "duration": 14,
+    "maxGroupSize": 10,
+    "difficulty": "difficult",
+    "ratingsAverage": 4.9,
+    "ratingsQuantity": 7,
+    "price": 2997,
+    "summary": "Summery tour is written here",
+    "startDates": [
+        "2025-08-14T09:00:00.000Z"
+    ],
+    "imageCover": "cover.png"
+}
+
+### 03) GetOne
+
+GET http://localhost:5500/api/v1/tours/689db131b8716af4521b1dbc
+
+### 04) UpdateOne
+
+PATCH http://localhost:5500/api/v1/tours/689db131b8716af4521b1dbc
+content-type: application/json
+
+{
+    "name": "TESTTTTTTTTTTTTT"
+}
+
+
+### 05) DeleteOne
+
+DELETE http://localhost:5500/api/v1/tours/689db131b8716af4521b1dbc
+

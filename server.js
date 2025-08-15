@@ -1,11 +1,8 @@
+require("dotenv").config({ path: "./.env" });
+
 const mongoose = require("mongoose");
-const dotenv = require("dotenv");
 const app = require("./app");
 
-/**
- * configuring && import our env vars;
- */
-dotenv.config({ path: "./.env" });
 const {
   NODE_ENV,
   DATABASE_LOCAL,
@@ -14,10 +11,8 @@ const {
   PORT,
 } = process.env;
 
-/**
- * Connect to our db;
- */
-let db, options;
+let db;
+let options;
 if (NODE_ENV === "development") {
   db = DATABASE_LOCAL;
   options = {};
@@ -31,17 +26,12 @@ if (NODE_ENV === "development") {
 mongoose
   .connect(db)
   .then(() => {
-    console.log("DB connection is successfuly conected;");
+    console.log("DATABASE is successfuly conected");
   })
   .catch((err) => {
-    console.log("DB connection is failled...\n", err);
+    console.log("DATABASE connection is failled", err);
   });
 
-/**
- * configuring && running our app:
- *
- */
-
-app.listen(PORT, NODE_PLATFORM === "localhost" ? "localhost" : "", function () {
-  console.log("Server is running on", PORT);
+app.listen(PORT, function () {
+  console.log(`Server is successfuly running on: ${PORT}`);
 });

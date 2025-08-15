@@ -1,0 +1,41 @@
+
+### admin
+
+POST http://localhost:5500/api/v1/users/login
+content-type: application/json
+
+{
+    "email": "ragab.dev@gmail.com",
+    "password": "12345678"
+}
+
+### user 1
+
+POST http://localhost:5500/api/v1/users/login
+content-type: application/json
+
+{
+    "email": "ragab.dev2@book.com",
+    "password": "123456789"
+}
+
+
+### user 2
+
+POST http://localhost:5500/api/v1/users/login
+content-type: application/json
+
+{
+    "email": "ragab.dev3@book.com",
+    "password": "12345678"
+}
+
+### user 3
+
+POST http://localhost:5500/api/v1/users/login
+content-type: application/json
+
+{
+    "email": "ragab.dev4@book.com",
+    "password": "12345678"
+}
